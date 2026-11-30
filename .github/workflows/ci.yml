@@ -74,6 +74,48 @@ jobs:
         shell: bash
         run: cargo build --locked --target ${{ matrix.extra_target }}
 
+  wasm:
+    name: wasm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy on wasm32-unknown-unknown
+        run: cargo clippy -p fishies-web --target wasm32-unknown-unknown --locked -- -D warnings
+      - name: Native unit tests
+        run: cargo test -p fishies-web --locked 2>&1 | tee wasm-test-output.txt
+      - name: Wasm tests in Chrome headless
+        run: cargo test -p fishies-web --target wasm32-unknown-unknown --locked 2>&1 | tee wasm-browser-test-output.txt
+      - name: Test summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### WASM tests"
+            echo
+            echo "#### Native unit tests"
+            grep -E '^test result:' wasm-test-output.txt | sed 's/^/- /' || echo "- no test results"
+            echo
+            echo "#### Browser tests (Chrome headless)"
+            grep -E '^test result:' wasm-browser-test-output.txt | sed 's/^/- /' || echo "- no test results"
+            echo
+            echo "<details><summary>Test list</summary>"
+            echo
+            echo '```'
+            grep -E '^test .* \.\.\. ' wasm-test-output.txt || true
+            grep -E '^test .* \.\.\. ' wasm-browser-test-output.txt || true
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   # Release targets that the test matrix does not build.
   cross-build:
     name: build (${{ matrix.target }})
