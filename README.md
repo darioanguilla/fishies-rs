@@ -61,6 +61,19 @@ cargo build --release
 ./target/release/fishies
 ```
 
+## Run in a browser
+
+fishies can also run in your browser via WebAssembly. See [`docs/web.md`](docs/web.md) for setup, testing, and deployment instructions.
+
+Quick start (requires [Trunk](https://trunkrs.dev/)):
+
+```sh
+cd web
+trunk serve --open
+```
+
+Opens http://127.0.0.1:8080. Use `a`, `p`, `r`, `q` keys just like in the terminal. URL params: `?object=shark`, `?date=12-24`, `?view=graphics`.
+
 ## Keys
 
 | Key            | Action                                       |

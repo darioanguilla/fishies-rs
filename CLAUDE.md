@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A Rust port of `fishies`, a Perl variant of Asciiquarium that draws on the terminal's own (transparent) background. Single binary crate, edition 2024, using crossterm (no curses). It targets Windows, Linux and macOS, plus Linux RISC-V.
+A Rust port of `fishies`, a Perl variant of Asciiquarium that draws on the terminal's own (transparent) background. Rust library + binary + WebAssembly web crate (`web/`), edition 2024. Terminal version uses crossterm (no curses), targets Windows, Linux, macOS and Linux RISC-V. Web version compiles to `wasm32-unknown-unknown` and runs in browsers.
 
 ## Commands
 
@@ -14,6 +14,14 @@ CI runs these exact checks, so run them before pushing:
 cargo fmt --all --check
 cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
+```
+
+For the web crate:
+
+```sh
+cargo clippy -p fishies-web --target wasm32-unknown-unknown --locked -- -D warnings
+cargo test -p fishies-web  # native unit tests
+cd web && trunk serve      # dev server at http://127.0.0.1:8080
 ```
 
 - Single test: `cargo test <name_substring>`, e.g. `cargo test hooked_fish_reels_everything_up`
@@ -80,6 +88,14 @@ The modes share one simulation. Only the drawing differs.
   - `canvas` composes the scene into an RGBA image at real pixel size.
   - `sixel`/`kitty` encode the frames, wrapped in synchronized-output escapes.
   - The image covers every row except the last. A Sixel image that touches the bottom row makes the terminal scroll, so the last row is drawn as ANSI and holds the status messages.
+- **`web/`** (crate `fishies-web`): WebAssembly version for browsers.
+  - `lib.rs` (wasm_bindgen entry): collega DOM→App, keyboard, resize, 100ms loop, debug API (`window.fishies.state()`).
+  - `app.rs` (puro): `App{Animation, View, paused, stopped, message}`. Metodi `on_key`, `on_tick`, `on_resize`. 10 unit test.
+  - `draw.rs` (puro): `enum DrawOp{Text,Rect,Image}`, `buffer_to_ops` produce le op per ASCII/ANSI/Graphics. Campbell palette. 15 test.
+  - `params.rs` (puro): parsing query string (`?object=&date=&view=&stats=&debug=`). 8 test.
+  - `tests/browser.rs`: wasm-bindgen-test eseguiti in Chrome/Firefox headless. 13 test.
+  - `e2e/`: Playwright test (Chromium + Firefox). 11 test case (caricamento, spawn, tastiera, resize, trasparenza).
+  - Trunk.toml: `public_url = "./"` per deploy in sottocartella.
 
 ### Invariants to preserve
 
@@ -87,3 +103,4 @@ The modes share one simulation. Only the drawing differs.
 - **Empty cells stay transparent.** Empty cells and empty pixels (`None`, or `0` in the canvas) must never paint a background color. That is the point of this variant.
 - **Pixel animation rate is decoupled.** `Entity::pixel_rate` lets pixel frames advance faster than the ASCII frames.
 - **The terminal is restored on every exit.** `main.rs` restores it through `TermGuard` and a panic hook. Keep that working when touching startup and shutdown.
+- **Shared code (lib) must not depend on crossterm.** The library (src/lib.rs, engine/, objects/, pixel_art/, graphics/canvas) compiles for `wasm32-unknown-unknown`. Terminal-only code (render::Screen, graphics::{detect,sixel,kitty}) is `cfg(not(target_arch = "wasm32"))`.
