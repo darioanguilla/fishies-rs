@@ -40,11 +40,7 @@ mod wasm_entry {
         }
 
         // Apply object filter if present
-        if let Some(object) = &params.object {
-            unsafe {
-                std::env::set_var("FISHIES_OBJECT", object);
-            }
-        }
+        fishies::objects::force_object(params.object.as_deref());
 
         // Setup canvas and grid
         let dpr = window.device_pixel_ratio();
@@ -125,10 +121,7 @@ mod wasm_entry {
             let canvas = canvas.clone();
             let window_clone = window.clone();
 
-            let f = Rc::new(RefCell::new(None::<Closure<dyn FnMut()>>));
-            let g = Rc::clone(&f);
-
-            *g.borrow_mut() = Some(Closure::wrap(Box::new(move || {
+            let tick = Closure::<dyn FnMut()>::new(move || {
                 app.borrow_mut().on_tick();
 
                 // Render - do everything in one borrow scope
@@ -160,17 +153,16 @@ mod wasm_entry {
 
                 // Execute draw ops
                 execute_ops(&ctx, &ops, cell_width, cell_height, dpr);
-            }) as Box<dyn FnMut()>));
+            });
 
             // Start interval at 100ms (TICK)
-            let interval = window.set_interval_with_callback_and_timeout_and_arguments_0(
-                g.borrow().as_ref().unwrap().as_ref().unchecked_ref(),
+            let _ = window.set_interval_with_callback_and_timeout_and_arguments_0(
+                tick.as_ref().unchecked_ref(),
                 100,
             )?;
 
-            // Keep interval alive (we never clear it)
-            let _ = interval;
-            f.borrow_mut().take();
+            // Keep closure alive indefinitely
+            tick.forget();
         }
 
         // Expose debug API if requested

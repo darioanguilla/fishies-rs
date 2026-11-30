@@ -9,7 +9,7 @@ fn all_objects_simulate_without_panic() {
     use fishies::objects;
 
     for object_name in objects::OBJECT_NAMES {
-        std::env::set_var("FISHIES_OBJECT", object_name);
+        objects::force_object(Some(object_name));
 
         let mut animation = Animation::new(80, 24);
         objects::populate(&mut animation);
@@ -48,6 +48,7 @@ fn set_date_override_works() {
 }
 
 #[wasm_bindgen_test]
+#[cfg(target_arch = "wasm32")]
 fn canvas_can_draw_ascii() {
     let document = web_sys::window().unwrap().document().unwrap();
     let canvas = document
@@ -92,6 +93,7 @@ fn canvas_can_draw_ascii() {
 }
 
 #[wasm_bindgen_test]
+#[cfg(target_arch = "wasm32")]
 fn canvas_can_draw_ansi() {
     let document = web_sys::window().unwrap().document().unwrap();
     let canvas = document
@@ -128,6 +130,7 @@ fn canvas_can_draw_ansi() {
 }
 
 #[wasm_bindgen_test]
+#[cfg(target_arch = "wasm32")]
 fn canvas_can_draw_graphics() {
     let document = web_sys::window().unwrap().document().unwrap();
     let canvas = document

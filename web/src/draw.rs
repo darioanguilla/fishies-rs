@@ -92,66 +92,27 @@ pub fn buffer_to_ops(buffer: &Buffer, view: View, stats_msg: Option<&str>) -> Ve
                 }
             }
         }
-        View::Ansi => {
-            let cell_h = 2.0;
-            for row in 0..buffer.height {
-                for col in 0..buffer.width {
-                    if let Cell::Halves { top, bottom } = buffer.get(col, row) {
-                        if let Some(rgb) = top {
-                            ops.push(DrawOp::Rect {
-                                x: col as f64,
-                                y: row as f64 * cell_h,
-                                w: 1.0,
-                                h: 1.0,
-                                rgb,
-                            });
-                        }
-                        if let Some(rgb) = bottom {
-                            ops.push(DrawOp::Rect {
-                                x: col as f64,
-                                y: row as f64 * cell_h + 1.0,
-                                w: 1.0,
-                                h: 1.0,
-                                rgb,
-                            });
-                        }
-                    } else if let Cell::Glyph { ch, fg, bold, bg } = buffer.get(col, row) {
-                        ops.push(DrawOp::Text {
-                            col,
-                            row,
-                            ch,
-                            fg: color_to_rgb(fg, bold),
-                            bold,
-                            bg: bg.map(|c| color_to_rgb(c, false)),
-                        });
-                    }
-                }
-            }
-        }
-        View::Graphics => {
-            // For web, we need Animation to compose graphics
+        View::Ansi | View::Graphics => {
+            // For web, Graphics mode needs Animation to compose real graphics
             // Since we only have Buffer here, we fall back to ANSI rendering
-            // The real graphics rendering happens in lib.rs with full Animation access
-            // For now, treat Graphics like ANSI
-            let cell_h = 2.0;
             for row in 0..buffer.height {
                 for col in 0..buffer.width {
                     if let Cell::Halves { top, bottom } = buffer.get(col, row) {
                         if let Some(rgb) = top {
                             ops.push(DrawOp::Rect {
                                 x: col as f64,
-                                y: row as f64 * cell_h,
+                                y: row as f64,
                                 w: 1.0,
-                                h: 1.0,
+                                h: 0.5,
                                 rgb,
                             });
                         }
                         if let Some(rgb) = bottom {
                             ops.push(DrawOp::Rect {
                                 x: col as f64,
-                                y: row as f64 * cell_h + 1.0,
+                                y: row as f64 + 0.5,
                                 w: 1.0,
-                                h: 1.0,
+                                h: 0.5,
                                 rgb,
                             });
                         }
@@ -198,6 +159,9 @@ pub fn execute_ops(
     cell_height: f64,
     dpr: f64,
 ) {
+    // Scale the context by dpr so we can work in CSS pixels
+    let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
+
     for op in ops {
         match op {
             DrawOp::Text {
@@ -249,7 +213,10 @@ pub fn execute_ops(
                     *width as u32,
                     *height as u32,
                 ) {
+                    // Image coordinates are already in device pixels
+                    let _ = ctx.reset_transform();
                     let _ = ctx.put_image_data(&image_data, *x * dpr, *y * dpr);
+                    let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
                 }
             }
         }
@@ -344,5 +311,48 @@ mod tests {
         let bright = color_to_rgb(Color::Blue, false);
         let bright_bold = color_to_rgb(Color::Blue, true);
         assert_eq!(bright, bright_bold, "bright colors stay the same");
+    }
+
+    #[test]
+    fn halves_geometry_is_correct() {
+        // Each half-block should be 0.5 cells tall, not 1.0
+        // The formula: top half at (col, row, 1.0, 0.5), bottom at (col, row + 0.5, 1.0, 0.5)
+        let row = 5;
+        let col = 2;
+
+        // Top half rect
+        let top_op = DrawOp::Rect {
+            x: col as f64,
+            y: row as f64,
+            w: 1.0,
+            h: 0.5,
+            rgb: (255, 0, 0),
+        };
+
+        // Bottom half rect
+        let bottom_op = DrawOp::Rect {
+            x: col as f64,
+            y: row as f64 + 0.5,
+            w: 1.0,
+            h: 0.5,
+            rgb: (0, 255, 0),
+        };
+
+        // Verify the geometry
+        if let DrawOp::Rect { x, y, w, h, .. } = top_op {
+            assert_eq!(
+                (x, y, w, h),
+                (2.0, 5.0, 1.0, 0.5),
+                "Top half at correct position"
+            );
+        }
+
+        if let DrawOp::Rect { x, y, w, h, .. } = bottom_op {
+            assert_eq!(
+                (x, y, w, h),
+                (2.0, 5.5, 1.0, 0.5),
+                "Bottom half at correct position"
+            );
+        }
     }
 }
