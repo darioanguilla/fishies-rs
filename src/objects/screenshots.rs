@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use super::{environment, fish, random, tick};
 use crate::engine::render::snapshot::{CELL_H, CELL_W, to_html};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use crate::color::Rgb;
 use crate::engine::{Animation, Buffer, Mode};

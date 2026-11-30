@@ -1,7 +1,7 @@
 //! Animated entities (the Rust counterpart of Term::Animation::Entity).
 
 use std::rc::Rc;
-use std::time::Instant;
+use web_time::Instant;
 
 use super::pixel::PixFrame;
 use super::shape::Frame;

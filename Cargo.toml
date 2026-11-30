@@ -9,21 +9,36 @@ readme = "README.md"
 keywords = ["ascii", "aquarium", "terminal", "animation"]
 categories = ["command-line-utilities"]
 
+[lib]
+name = "fishies"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fishies"
+path = "src/main.rs"
+
 [dependencies]
-crossterm = "0.29"
 rand = "0.8"
 flate2 = "1"
+web-time = "1"
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+crossterm = "0.29"
+
+[target.'cfg(all(unix, not(target_arch = "wasm32")))'.dependencies]
 libc = "0.2"
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(all(windows, not(target_arch = "wasm32")))'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_Console",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
 ] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.2", features = ["js"] }
+js-sys = "0.3"
 
 [profile.release]
 lto = true

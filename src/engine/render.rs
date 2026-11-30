@@ -6,16 +6,17 @@
 
 use std::io::{self, Write};
 
+#[cfg(not(target_arch = "wasm32"))]
 use crossterm::{
     cursor::MoveTo,
     queue,
-    style::{Attribute, Color, Print, SetAttribute, SetBackgroundColor, SetForegroundColor},
+    style::{Attribute, Print, SetAttribute, SetBackgroundColor, SetForegroundColor},
     terminal::{Clear, ClearType},
 };
 
 use super::pixel::PixFrame;
 use super::shape::Frame;
-use crate::color::{self, Rgb, Style};
+use crate::color::{self, Color, Rgb, Style};
 
 /// How sprites are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -170,133 +171,120 @@ impl Buffer {
     }
 }
 
-/// The terminal output of a cell: character, colors and boldness.
-#[derive(Clone, Copy, PartialEq)]
-struct Out {
-    ch: char,
-    fg: Option<Color>,
-    bg: Option<Color>,
-    bold: bool,
-}
+#[cfg(not(target_arch = "wasm32"))]
+mod terminal {
+    //! Terminal-only rendering: Screen and helpers.
 
-fn output(cell: Cell) -> Out {
-    let out = |ch, fg, bg| Out {
-        ch,
-        fg,
-        bg,
-        bold: false,
-    };
-    match cell {
-        Cell::Empty => out(' ', None, None),
-        Cell::Glyph { ch, fg, bold, bg } => Out {
+    use super::*;
+    use crate::color;
+
+    /// The terminal output of a cell: character, colors and boldness.
+    #[derive(Clone, Copy, PartialEq)]
+    pub(super) struct Out {
+        pub(super) ch: char,
+        pub(super) fg: Option<Color>,
+        pub(super) bg: Option<Color>,
+        pub(super) bold: bool,
+    }
+
+    pub(super) fn output(cell: Cell) -> Out {
+        let out = |ch, fg, bg| Out {
             ch,
-            fg: Some(fg),
+            fg,
             bg,
-            bold,
-        },
-        Cell::Halves { top, bottom } => match (top, bottom) {
-            (Some(t), Some(b)) if t == b => out('█', Some(color::rgb(t)), None),
-            (Some(t), Some(b)) => out('▀', Some(color::rgb(t)), Some(color::rgb(b))),
-            (Some(t), None) => out('▀', Some(color::rgb(t)), None),
-            (None, Some(b)) => out('▄', Some(color::rgb(b)), None),
-            (None, None) => out(' ', None, None),
-        },
-    }
-}
-
-/// Writes buffers to the terminal, only sending cells that changed.
-#[derive(Default)]
-pub struct Screen {
-    prev: Option<Buffer>,
-}
-
-impl Screen {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    pub fn draw(&mut self, out: &mut impl Write, buf: &Buffer) -> io::Result<()> {
-        let full = self
-            .prev
-            .as_ref()
-            .is_none_or(|p| p.width != buf.width || p.height != buf.height);
-        if full {
-            queue!(out, SetAttribute(Attribute::Reset), Clear(ClearType::All))?;
+            bold: false,
+        };
+        match cell {
+            Cell::Empty => out(' ', None, None),
+            Cell::Glyph { ch, fg, bold, bg } => Out {
+                ch,
+                fg: Some(fg),
+                bg,
+                bold,
+            },
+            Cell::Halves { top, bottom } => match (top, bottom) {
+                (Some(t), Some(b)) if t == b => out('█', Some(color::rgb(t)), None),
+                (Some(t), Some(b)) => out('▀', Some(color::rgb(t)), Some(color::rgb(b))),
+                (Some(t), None) => out('▀', Some(color::rgb(t)), None),
+                (None, Some(b)) => out('▄', Some(color::rgb(b)), None),
+                (None, None) => out(' ', None, None),
+            },
         }
-        let mut style: Option<(Option<Color>, Option<Color>, bool)> = None;
-        let mut cursor: Option<(usize, usize)> = None;
-        for row in 0..buf.height {
-            for col in 0..buf.width {
-                // Writing the bottom-right cell can scroll some terminals.
-                if row + 1 == buf.height && col + 1 == buf.width {
-                    continue;
-                }
-                let cell = buf.get(col, row);
-                let changed = match &self.prev {
-                    Some(p) if !full => p.get(col, row) != cell,
-                    _ => cell != Cell::Empty,
-                };
-                if !changed {
-                    continue;
-                }
-                if cursor != Some((col, row)) {
-                    queue!(out, MoveTo(col as u16, row as u16))?;
-                }
-                let o = output(cell);
-                let st = (o.fg, o.bg, o.bold);
-                if style != Some(st) {
-                    queue!(out, SetAttribute(Attribute::Reset))?;
-                    if o.bold {
-                        queue!(out, SetAttribute(Attribute::Bold))?;
-                    }
-                    if let Some(fg) = o.fg {
-                        queue!(out, SetForegroundColor(fg))?;
-                    }
-                    if let Some(bg) = o.bg {
-                        queue!(out, SetBackgroundColor(bg))?;
-                    }
-                    style = Some(st);
-                }
-                queue!(out, Print(o.ch))?;
-                cursor = Some((col + 1, row));
+    }
+
+    /// Writes buffers to the terminal, only sending cells that changed.
+    #[derive(Default)]
+    pub struct Screen {
+        prev: Option<Buffer>,
+    }
+
+    impl Screen {
+        pub fn new() -> Self {
+            Self::default()
+        }
+
+        pub fn draw(&mut self, out: &mut impl Write, buf: &Buffer) -> io::Result<()> {
+            let full = self
+                .prev
+                .as_ref()
+                .is_none_or(|p| p.width != buf.width || p.height != buf.height);
+            if full {
+                queue!(out, SetAttribute(Attribute::Reset), Clear(ClearType::All))?;
             }
+            let mut style: Option<(Option<Color>, Option<Color>, bool)> = None;
+            let mut cursor: Option<(usize, usize)> = None;
+            for row in 0..buf.height {
+                for col in 0..buf.width {
+                    // Writing the bottom-right cell can scroll some terminals.
+                    if row + 1 == buf.height && col + 1 == buf.width {
+                        continue;
+                    }
+                    let cell = buf.get(col, row);
+                    let changed = match &self.prev {
+                        Some(p) if !full => p.get(col, row) != cell,
+                        _ => cell != Cell::Empty,
+                    };
+                    if !changed {
+                        continue;
+                    }
+                    if cursor != Some((col, row)) {
+                        queue!(out, MoveTo(col as u16, row as u16))?;
+                    }
+                    let o = output(cell);
+                    let st = (o.fg, o.bg, o.bold);
+                    if style != Some(st) {
+                        queue!(out, SetAttribute(Attribute::Reset))?;
+                        if o.bold {
+                            queue!(out, SetAttribute(Attribute::Bold))?;
+                        }
+                        if let Some(fg) = o.fg {
+                            queue!(out, SetForegroundColor(color::to_term(fg)))?;
+                        }
+                        if let Some(bg) = o.bg {
+                            queue!(out, SetBackgroundColor(color::to_term(bg)))?;
+                        }
+                        style = Some(st);
+                    }
+                    queue!(out, Print(o.ch))?;
+                    cursor = Some((col + 1, row));
+                }
+            }
+            queue!(out, SetAttribute(Attribute::Reset))?;
+            out.flush()?;
+            self.prev = Some(buf.clone());
+            Ok(())
         }
-        queue!(out, SetAttribute(Attribute::Reset))?;
-        out.flush()?;
-        self.prev = Some(buf.clone());
-        Ok(())
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub use terminal::Screen;
 
 #[cfg(test)]
 pub mod snapshot {
     //! Render a buffer as a standalone HTML page, to make screenshots.
 
     use super::*;
-
-    /// Windows Terminal's default ("Campbell") palette, for ASCII mode.
-    fn campbell(c: Color) -> Rgb {
-        match c {
-            Color::Black => (12, 12, 12),
-            Color::DarkRed => (197, 15, 31),
-            Color::DarkGreen => (19, 161, 14),
-            Color::DarkYellow => (193, 156, 0),
-            Color::DarkBlue => (0, 55, 218),
-            Color::DarkMagenta => (136, 23, 152),
-            Color::DarkCyan => (58, 150, 221),
-            Color::Grey => (204, 204, 204),
-            Color::DarkGrey => (118, 118, 118),
-            Color::Red => (231, 72, 86),
-            Color::Green => (22, 198, 12),
-            Color::Yellow => (249, 241, 165),
-            Color::Blue => (59, 120, 255),
-            Color::Magenta => (180, 0, 158),
-            Color::Cyan => (97, 214, 214),
-            Color::White => (242, 242, 242),
-            Color::Rgb { r, g, b } => (r, g, b),
-            _ => (204, 204, 204),
-        }
-    }
 
     fn css((r, g, b): Rgb) -> String {
         format!("#{r:02x}{g:02x}{b:02x}")
@@ -331,12 +319,12 @@ pub mod snapshot {
                             c => c.to_string(),
                         };
                         let bg = bg.map_or(String::new(), |b| {
-                            format!(";background:{}", css(campbell(b)))
+                            format!(";background:{}", css(color::campbell(b)))
                         });
                         let weight = if bold { ";font-weight:bold" } else { "" };
                         s.push_str(&format!(
                             "<span style=\"color:{}{bg}{weight}\">{ch}</span>",
-                            css(campbell(fg))
+                            css(color::campbell(fg))
                         ));
                     }
                     // half-blocks drawn as exact halves, like a terminal does
@@ -414,14 +402,18 @@ mod tests {
                 bottom: Some(blue)
             }
         );
-        assert_eq!(output(buf.get(0, 0)).ch, '█');
-        assert_eq!(output(buf.get(1, 0)).ch, '▄');
-        assert_eq!(
-            output(buf.get(1, 0)).bg,
-            None,
-            "empty half stays transparent"
-        );
-        assert_eq!(output(buf.get(1, 1)).ch, '▀');
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use super::terminal::output;
+            assert_eq!(output(buf.get(0, 0)).ch, '█');
+            assert_eq!(output(buf.get(1, 0)).ch, '▄');
+            assert_eq!(
+                output(buf.get(1, 0)).bg,
+                None,
+                "empty half stays transparent"
+            );
+            assert_eq!(output(buf.get(1, 1)).ch, '▀');
+        }
         assert_eq!(buf.get(0, 1), Cell::Empty);
     }
 
@@ -442,7 +434,9 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_arch = "wasm32"))]
     fn only_changes_are_written() {
+        use super::terminal::Screen;
         let mut screen = Screen::new();
         let mut buf = Buffer::new(4, 2);
         let mut out = Vec::new();

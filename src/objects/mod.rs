@@ -129,7 +129,7 @@ pub fn tick(anim: &mut Animation) {
     }
 
     // automatic deaths
-    let now = std::time::Instant::now();
+    let now = web_time::Instant::now();
     for e in anim.entities.iter_mut().filter(|e| e.alive) {
         if (e.die_offscreen && e.is_offscreen(w, h))
             || e.die_time.is_some_and(|t| now >= t)

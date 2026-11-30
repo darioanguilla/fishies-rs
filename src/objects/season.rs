@@ -198,7 +198,7 @@ fn civil_from_days(days: i64) -> Date {
 }
 
 /// Today in the local time zone.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_arch = "wasm32")))]
 pub fn local_today() -> Date {
     // SAFETY: `time` accepts a null pointer, and `localtime_r` only writes
     // to the `tm` we own.
@@ -212,7 +212,7 @@ pub fn local_today() -> Date {
 }
 
 /// Today in the local time zone.
-#[cfg(windows)]
+#[cfg(all(windows, not(target_arch = "wasm32")))]
 pub fn local_today() -> Date {
     use windows_sys::Win32::Foundation::SYSTEMTIME;
     use windows_sys::Win32::System::SystemInformation::GetLocalTime;
@@ -222,8 +222,19 @@ pub fn local_today() -> Date {
     Date::new(st.wYear as i32, st.wMonth as u32, st.wDay as u32)
 }
 
+/// Today in the browser's local time zone.
+#[cfg(target_arch = "wasm32")]
+pub fn local_today() -> Date {
+    let d = js_sys::Date::new_0();
+    Date::new(
+        d.get_full_year() as i32,
+        (d.get_month() + 1.0) as u32,
+        d.get_date() as u32,
+    )
+}
+
 /// Today in UTC, on platforms without a local time zone API.
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(any(unix, windows, target_arch = "wasm32")))]
 pub fn local_today() -> Date {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

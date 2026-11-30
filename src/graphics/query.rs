@@ -7,7 +7,7 @@
 //! line-buffered.
 
 use std::io::{self, Write};
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 /// Write `request`, then collect the reply until `done` says it's complete
 /// or `timeout` expires. Returns whatever arrived.

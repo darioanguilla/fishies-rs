@@ -8,15 +8,7 @@
 //! `a` cycle through ASCII, ANSI (truecolor half-block pixel art) and, when
 //! the terminal supports Sixel or the kitty graphics protocol, graphics mode.
 
-mod art;
-mod color;
-mod engine;
-mod graphics;
-mod objects;
-mod pixel_art;
-
 use std::io::{self, BufWriter, Write};
-use std::time::{Duration, Instant};
 
 use crossterm::{
     cursor,
@@ -25,14 +17,11 @@ use crossterm::{
     style::{Attribute, SetAttribute},
     terminal,
 };
+use web_time::Instant;
 
-use engine::{Animation, Buffer, Mode, render::Screen};
-use graphics::{Graphics, Support};
-
-/// Same pace as curses `halfdelay(1)` in the original.
-const TICK: Duration = Duration::from_millis(100);
-/// How long a status message stays on the last row.
-const MESSAGE_TIME: Duration = Duration::from_secs(4);
+use fishies::engine::{Animation, Buffer, Mode, render::Screen};
+use fishies::graphics::{Graphics, Protocol, Support};
+use fishies::{MESSAGE_TIME, TICK, View, objects};
 
 /// Puts the terminal back the way it was, even on panic.
 struct TermGuard;
@@ -58,26 +47,6 @@ fn restore_terminal() {
 impl Drop for TermGuard {
     fn drop(&mut self) {
         restore_terminal();
-    }
-}
-
-/// What the `a` key cycles through.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-enum View {
-    #[default]
-    Ascii,
-    Ansi,
-    Graphics,
-}
-
-impl View {
-    /// The next view; graphics only when the terminal supports it.
-    fn next(self, graphics: bool) -> View {
-        match self {
-            View::Ascii => View::Ansi,
-            View::Ansi if graphics => View::Graphics,
-            View::Ansi | View::Graphics => View::Ascii,
-        }
     }
 }
 
@@ -113,7 +82,7 @@ fn usage() -> String {
 /// Ask the terminal about graphics; it must be in raw mode.
 fn detect() -> Support {
     let (cols, rows) = terminal::size().unwrap_or((80, 24));
-    graphics::detect::detect(cols, rows)
+    fishies::graphics::detect::detect(cols, rows)
 }
 
 fn main() -> io::Result<()> {
@@ -132,7 +101,7 @@ fn main() -> io::Result<()> {
             terminal::enable_raw_mode()?;
             let support = detect();
             terminal::disable_raw_mode()?;
-            println!("{}", graphics::detect::report(&support));
+            println!("{}", fishies::graphics::detect::report(&support));
             return Ok(());
         }
         Some(_) => {
@@ -248,7 +217,7 @@ fn switch_view(out: &mut impl Write, app: &mut App, gfx: Option<&Graphics>) -> i
             Instant::now(),
         ));
     } else if next == View::Graphics {
-        let how = app.support.protocol.map_or("", graphics::Protocol::name);
+        let how = app.support.protocol.map_or("", Protocol::name);
         app.message = Some((format!("Graphics mode ({how})"), Instant::now()));
     } else {
         app.message = None;
@@ -299,17 +268,4 @@ fn draw(
         g.draw(out, anim)?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::View;
-
-    #[test]
-    fn the_a_key_skips_graphics_when_unavailable() {
-        assert_eq!(View::Ascii.next(false), View::Ansi);
-        assert_eq!(View::Ansi.next(false), View::Ascii);
-        assert_eq!(View::Ansi.next(true), View::Graphics);
-        assert_eq!(View::Graphics.next(true), View::Ascii);
-    }
 }

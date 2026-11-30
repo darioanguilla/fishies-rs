@@ -1,6 +1,6 @@
 //! Water surface, castle and seaweed.
 
-use std::time::{Duration, Instant};
+use web_time::{Duration, Instant};
 
 use super::Art;
 use super::{depth, rand_f, rand_int};

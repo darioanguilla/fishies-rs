@@ -4,7 +4,53 @@
 //! white, black). Lowercase is the normal color, uppercase is the bright/bold
 //! variant, just like curses `A_BOLD` on most terminals.
 
-use crossterm::style::Color;
+/// A terminal color. Same variants as crossterm's Color, so the codebase
+/// doesn't need to change, but this compiles on wasm32-unknown-unknown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Color {
+    Black,
+    DarkRed,
+    DarkGreen,
+    DarkYellow,
+    DarkBlue,
+    DarkMagenta,
+    DarkCyan,
+    Grey,
+    DarkGrey,
+    Red,
+    Green,
+    Yellow,
+    Blue,
+    Magenta,
+    Cyan,
+    White,
+    Rgb { r: u8, g: u8, b: u8 },
+}
+
+/// Convert to crossterm's Color type, for terminal output.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn to_term(c: Color) -> crossterm::style::Color {
+    use crossterm::style::Color as C;
+    match c {
+        Color::Black => C::Black,
+        Color::DarkRed => C::DarkRed,
+        Color::DarkGreen => C::DarkGreen,
+        Color::DarkYellow => C::DarkYellow,
+        Color::DarkBlue => C::DarkBlue,
+        Color::DarkMagenta => C::DarkMagenta,
+        Color::DarkCyan => C::DarkCyan,
+        Color::Grey => C::Grey,
+        Color::DarkGrey => C::DarkGrey,
+        Color::Red => C::Red,
+        Color::Green => C::Green,
+        Color::Yellow => C::Yellow,
+        Color::Blue => C::Blue,
+        Color::Magenta => C::Magenta,
+        Color::Cyan => C::Cyan,
+        Color::White => C::White,
+        Color::Rgb { r, g, b } => C::Rgb { r, g, b },
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Style {
@@ -92,13 +138,36 @@ pub fn ansi_rgb(color: Color) -> Rgb {
         Color::Grey => (200, 200, 205),
         Color::White => (250, 250, 250),
         Color::Rgb { r, g, b } => (r, g, b),
-        _ => (200, 200, 205),
     }
 }
 
 /// Truecolor value of a mask letter, see [`from_letter`].
 pub fn letter_rgb(c: char) -> Option<Rgb> {
     from_letter(c).map(|s| ansi_rgb(s.color))
+}
+
+/// Windows Terminal's default ("Campbell") palette, for ASCII mode.
+/// Used by both terminal screenshots and the web version.
+pub fn campbell(c: Color) -> Rgb {
+    match c {
+        Color::Black => (12, 12, 12),
+        Color::DarkRed => (197, 15, 31),
+        Color::DarkGreen => (19, 161, 14),
+        Color::DarkYellow => (193, 156, 0),
+        Color::DarkBlue => (0, 55, 218),
+        Color::DarkMagenta => (136, 23, 152),
+        Color::DarkCyan => (58, 150, 221),
+        Color::Grey => (204, 204, 204),
+        Color::DarkGrey => (118, 118, 118),
+        Color::Red => (231, 72, 86),
+        Color::Green => (22, 198, 12),
+        Color::Yellow => (249, 241, 165),
+        Color::Blue => (59, 120, 255),
+        Color::Magenta => (180, 0, 158),
+        Color::Cyan => (97, 214, 214),
+        Color::White => (242, 242, 242),
+        Color::Rgb { r, g, b } => (r, g, b),
+    }
 }
 
 /// Scale a color's brightness; `f > 1` lightens, `f < 1` darkens.
