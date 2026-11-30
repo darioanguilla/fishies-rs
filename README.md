@@ -127,12 +127,26 @@ Some visitors only come at their time of the year: Santa's sleigh, a ghost, New 
 fireworks and the Easter bunny. While one is in season it takes about one random object in
 three; the rest of the year it never shows up, unless you ask for it with `FISHIES_OBJECT`.
 
-| Visitor | In season | |
-|---------|-----------|---|
-| Santa and his reindeer | December 1 to 26 | ![Santa](docs/screenshots/gallery-santa.png) |
-| A ghost | October 20 to November 1 | ![ghost](docs/screenshots/gallery-ghost.png) |
-| Fireworks, 3 to 5 bursts in random colors | December 31 and January 1 | ![fireworks](docs/screenshots/gallery-fireworks.png) |
-| The Easter bunny in an eggshell | 3 days before to 3 days after Easter Sunday | ![Easter bunny](docs/screenshots/gallery-bunny.png) |
+| Visitor | In season |
+|---------|-----------|
+| Santa and his reindeer | December 1 to 26 |
+| A ghost | October 20 to November 1 |
+| Fireworks, 3 to 5 bursts in random colors | December 31 and January 1 |
+| The Easter bunny in an eggshell | 3 days before to 3 days after Easter Sunday |
+
+In ANSI mode:
+
+| | |
+|---|---|
+| ![Santa](docs/screenshots/gallery-santa.png) | ![ghost](docs/screenshots/gallery-ghost.png) |
+| ![fireworks](docs/screenshots/gallery-fireworks.png) | ![Easter bunny](docs/screenshots/gallery-bunny.png) |
+
+In graphics mode:
+
+| | |
+|---|---|
+| ![Santa](docs/screenshots/graphics-santa.png) | ![ghost](docs/screenshots/graphics-ghost.png) |
+| ![fireworks](docs/screenshots/graphics-fireworks.png) | ![Easter bunny](docs/screenshots/graphics-bunny.png) |
 
 Dates are in local time. To see them on another day, set `FISHIES_DATE` to `MM-DD` or
 `YYYY-MM-DD`, e.g. `FISHIES_DATE=12-24 fishies` (without a year, the current one is used, which
