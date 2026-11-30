@@ -1,11 +1,16 @@
 use fishies::engine::{Animation, Buffer, Mode};
+use fishies::graphics::canvas::Canvas;
 use fishies::objects;
 use fishies::{MESSAGE_TIME, View};
 use web_time::Instant;
 
+use crate::draw::{DrawOp, buffer_to_ops, graphics_ops};
+
 pub struct App {
     pub animation: Animation,
     buffer: Buffer,
+    canvas: Canvas,
+    rgba: Vec<u8>,
     view: View,
     paused: bool,
     stopped: bool,
@@ -20,10 +25,14 @@ impl App {
         let mut animation = Animation::new(cols, rows);
         objects::populate(&mut animation);
         let buffer = Buffer::new(cols, rows);
+        let canvas = Canvas::new(1, 1); // Will be resized on first frame
+        let rgba = Vec::new();
 
         Self {
             animation,
             buffer,
+            canvas,
+            rgba,
             view,
             paused: false,
             stopped: false,
@@ -128,9 +137,54 @@ impl App {
         self.animation = Animation::new(self.cols, self.rows);
         objects::populate(&mut self.animation);
         self.buffer = Buffer::new(self.cols, self.rows);
+        // Keep canvas/rgba allocated, they'll resize on next frame if needed
         self.stopped = false;
         self.paused = false;
         self.show_message("Rebuilt".to_string());
+    }
+
+    /// Generate draw operations for the current frame.
+    /// Chooses between graphics_ops (Graphics mode) and buffer_to_ops (ASCII/ANSI).
+    pub fn frame_ops(&mut self, cell_w: f64, cell_h: f64, dpr: f64) -> Vec<DrawOp> {
+        let stats_msg = if self.stats {
+            if self.view == View::Graphics {
+                let width = (self.cols as f64 * cell_w * dpr).round() as usize;
+                let height = (self.rows as f64 * cell_h * dpr).round() as usize;
+                Some(format!(
+                    "{}x{} px | Entities: {}",
+                    width,
+                    height,
+                    self.animation.entities.len()
+                ))
+            } else {
+                Some(format!("Entities: {}", self.animation.entities.len()))
+            }
+        } else {
+            self.message().map(|s| s.to_string())
+        };
+
+        match self.view {
+            View::Graphics => graphics_ops(
+                &self.animation,
+                &mut self.canvas,
+                &mut self.rgba,
+                self.cols as usize,
+                self.rows as usize,
+                cell_w,
+                cell_h,
+                dpr,
+                stats_msg.as_deref(),
+            ),
+            View::Ascii | View::Ansi => {
+                let mode = match self.view {
+                    View::Ascii => Mode::Ascii,
+                    View::Ansi => Mode::Ansi,
+                    _ => unreachable!(),
+                };
+                self.animation.render(&mut self.buffer, mode);
+                buffer_to_ops(&self.buffer, self.view, stats_msg.as_deref())
+            }
+        }
     }
 
     fn show_message(&mut self, msg: String) {
@@ -260,5 +314,52 @@ mod tests {
         assert_eq!(state.cols, 80);
         assert_eq!(state.rows, 24);
         assert!(state.entity_count > 0);
+    }
+
+    #[test]
+    fn frame_ops_ascii_produces_text() {
+        use crate::draw::DrawOp;
+
+        let mut app = App::new(80, 24, View::Ascii, false);
+        let ops = app.frame_ops(9.0, 18.0, 1.0);
+
+        // ASCII mode should produce Text ops
+        assert!(ops.iter().any(|op| matches!(op, DrawOp::Text { .. })));
+    }
+
+    #[test]
+    fn frame_ops_ansi_produces_rects() {
+        use crate::draw::DrawOp;
+
+        let mut app = App::new(80, 24, View::Ansi, false);
+        let ops = app.frame_ops(9.0, 18.0, 1.0);
+
+        // ANSI mode should produce Rect ops (half-blocks)
+        assert!(ops.iter().any(|op| matches!(op, DrawOp::Rect { .. })));
+    }
+
+    #[test]
+    fn frame_ops_graphics_produces_image() {
+        use crate::draw::DrawOp;
+
+        let mut app = App::new(80, 24, View::Graphics, false);
+        let ops = app.frame_ops(9.0, 18.0, 1.0);
+
+        // Graphics mode should produce exactly one Image op
+        assert_eq!(ops.len(), 1);
+        assert!(matches!(ops[0], DrawOp::Image { .. }));
+    }
+
+    #[test]
+    fn frame_ops_graphics_includes_stats() {
+        use crate::draw::DrawOp;
+
+        let mut app = App::new(80, 24, View::Graphics, true);
+        let ops = app.frame_ops(9.0, 18.0, 1.0);
+
+        // Should have Image + text ops for stats
+        assert!(ops.len() > 1);
+        assert!(matches!(ops[0], DrawOp::Image { .. }));
+        assert!(ops[1..].iter().all(|op| matches!(op, DrawOp::Text { .. })));
     }
 }

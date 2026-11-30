@@ -139,8 +139,8 @@ fn canvas_can_draw_graphics() {
         .dyn_into::<web_sys::HtmlCanvasElement>()
         .unwrap();
 
-    canvas.set_width(800);
-    canvas.set_height(600);
+    canvas.set_width(720); // 80 * 9
+    canvas.set_height(432); // 24 * 18
 
     let ctx = canvas
         .get_context("2d")
@@ -149,22 +149,52 @@ fn canvas_can_draw_graphics() {
         .dyn_into::<web_sys::CanvasRenderingContext2d>()
         .unwrap();
 
-    use fishies::View;
-    use fishies::engine::{Animation, Buffer, Mode};
+    use fishies::engine::Animation;
+    use fishies::graphics::canvas::Canvas;
     use fishies::objects;
-    use fishies_web::draw::{buffer_to_ops, execute_ops};
+    use fishies_web::draw::{execute_ops, graphics_ops};
 
     let mut animation = Animation::new(80, 24);
+    objects::force_object(Some("shark"));
     objects::populate(&mut animation);
 
-    let mut buffer = Buffer::new(80, 24);
-    animation.render(&mut buffer, Mode::Ansi);
-    let ops = buffer_to_ops(&buffer, View::Graphics, None);
+    // Tick a few times so the shark appears
+    for _ in 0..10 {
+        objects::tick(&mut animation);
+        animation.flush();
+    }
 
-    // Graphics mode should produce at least an image op
-    assert!(!ops.is_empty());
+    let mut gfx_canvas = Canvas::new(1, 1);
+    let mut rgba = Vec::new();
+    let ops = graphics_ops(
+        &animation,
+        &mut gfx_canvas,
+        &mut rgba,
+        80,
+        24,
+        9.0,
+        18.0,
+        1.0,
+        None,
+    );
+
+    // Should produce exactly one Image op
+    assert_eq!(ops.len(), 1);
 
     execute_ops(&ctx, &ops, 9.0, 18.0, 1.0);
+
+    // Verify with getImageData: should have opaque and transparent pixels
+    let image_data = ctx.get_image_data(0.0, 0.0, 720.0, 432.0).unwrap();
+    let data = image_data.data();
+
+    let has_opaque = data.chunks(4).any(|px| px[3] > 200);
+    let has_transparent = data.chunks(4).any(|px| px[3] < 10);
+
+    assert!(has_opaque, "Should have opaque pixels from entities");
+    assert!(
+        has_transparent,
+        "Should have transparent pixels in empty areas"
+    );
 }
 
 #[wasm_bindgen_test]

@@ -5,7 +5,7 @@ mod params;
 #[cfg(target_arch = "wasm32")]
 mod wasm_entry {
     use crate::app::App;
-    use crate::draw::{buffer_to_ops, execute_ops};
+    use crate::draw::execute_ops;
     use crate::params::Params;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -124,21 +124,10 @@ mod wasm_entry {
             let tick = Closure::<dyn FnMut()>::new(move || {
                 app.borrow_mut().on_tick();
 
-                // Render - do everything in one borrow scope
-                let ops = {
-                    let mut app_ref = app.borrow_mut();
-                    let view = app_ref.view();
-                    let stats_msg = if app_ref.stats_enabled() {
-                        let count = app_ref.animation.entities.len();
-                        Some(format!("Entities: {}", count))
-                    } else {
-                        app_ref.message().map(|s| s.to_string())
-                    };
-                    let buffer = app_ref.buffer();
-                    buffer_to_ops(buffer, view, stats_msg.as_deref())
-                };
-
+                // Render
                 let dpr = window_clone.device_pixel_ratio();
+                let ops = app.borrow_mut().frame_ops(cell_width, cell_height, dpr);
+
                 let ctx = canvas
                     .get_context("2d")
                     .unwrap()

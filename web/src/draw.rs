@@ -1,6 +1,11 @@
 use fishies::View;
 use fishies::color::{Color, Rgb};
+use fishies::engine::Animation;
 use fishies::engine::render::{Buffer, Cell};
+use fishies::graphics::canvas::{Canvas, Cells, compose};
+
+#[cfg(test)]
+use fishies::graphics::canvas::pack;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum DrawOp {
@@ -72,6 +77,89 @@ fn color_to_rgb(c: Color, bold: bool) -> Rgb {
     CAMPBELL[idx]
 }
 
+/// Convert Canvas pixels to RGBA bytes for ImageData.
+/// Transparent pixels (0) become [0,0,0,0], opaque pixels become [r,g,b,255].
+pub fn canvas_to_rgba(canvas: &Canvas, out: &mut Vec<u8>) {
+    out.clear();
+    out.reserve(canvas.px.len() * 4);
+    for &pixel in &canvas.px {
+        if pixel == 0 {
+            // Transparent
+            out.extend_from_slice(&[0, 0, 0, 0]);
+        } else {
+            // Opaque: 0xFF_RR_GG_BB
+            out.push((pixel >> 16) as u8); // R
+            out.push((pixel >> 8) as u8); // G
+            out.push(pixel as u8); // B
+            out.push(255); // A
+        }
+    }
+}
+
+/// Render status message text ops at the bottom row.
+fn status_ops(width: usize, height: usize, msg: &str) -> Vec<DrawOp> {
+    let mut ops = Vec::new();
+    for (i, ch) in msg.chars().enumerate() {
+        if i >= width {
+            break;
+        }
+        ops.push(DrawOp::Text {
+            col: i,
+            row: height.saturating_sub(1),
+            ch,
+            fg: color_to_rgb(Color::Grey, false),
+            bold: false,
+            bg: Some(color_to_rgb(Color::Black, false)),
+        });
+    }
+    ops
+}
+
+/// Render Graphics mode: compose the scene at real pixel resolution.
+/// Returns a single DrawOp::Image covering the full canvas, plus status message.
+#[allow(clippy::too_many_arguments)]
+pub fn graphics_ops(
+    anim: &Animation,
+    canvas: &mut Canvas,
+    rgba: &mut Vec<u8>,
+    cols: usize,
+    rows: usize,
+    cell_w: f64,
+    cell_h: f64,
+    dpr: f64,
+    stats_msg: Option<&str>,
+) -> Vec<DrawOp> {
+    let width = (cols as f64 * cell_w * dpr).round() as usize;
+    let height = (rows as f64 * cell_h * dpr).round() as usize;
+
+    // Recreate canvas only if size changed
+    if canvas.width != width || canvas.height != height {
+        *canvas = Canvas::new(width, height);
+    }
+
+    let cells = Cells {
+        w: cell_w * dpr,
+        h: cell_h * dpr,
+    };
+    compose(anim, canvas, cells);
+
+    canvas_to_rgba(canvas, rgba);
+
+    let mut ops = vec![DrawOp::Image {
+        x: 0.0,
+        y: 0.0,
+        width,
+        height,
+        data: rgba.clone(),
+    }];
+
+    if let Some(msg) = stats_msg {
+        ops.extend(status_ops(cols, rows, msg));
+    }
+
+    ops
+}
+
 pub fn buffer_to_ops(buffer: &Buffer, view: View, stats_msg: Option<&str>) -> Vec<DrawOp> {
     let mut ops = Vec::new();
 
@@ -93,8 +181,8 @@ pub fn buffer_to_ops(buffer: &Buffer, view: View, stats_msg: Option<&str>) -> Ve
             }
         }
         View::Ansi | View::Graphics => {
-            // For web, Graphics mode needs Animation to compose real graphics
-            // Since we only have Buffer here, we fall back to ANSI rendering
+            // Graphics mode should use graphics_ops instead, but this is the fallback
+            // when only Buffer is available (e.g., in tests or if graphics_ops is not called)
             for row in 0..buffer.height {
                 for col in 0..buffer.width {
                     if let Cell::Halves { top, bottom } = buffer.get(col, row) {
@@ -133,19 +221,7 @@ pub fn buffer_to_ops(buffer: &Buffer, view: View, stats_msg: Option<&str>) -> Ve
 
     // Stats message at bottom
     if let Some(msg) = stats_msg {
-        for (i, ch) in msg.chars().enumerate() {
-            if i >= buffer.width {
-                break;
-            }
-            ops.push(DrawOp::Text {
-                col: i,
-                row: buffer.height.saturating_sub(1),
-                ch,
-                fg: color_to_rgb(Color::Grey, false),
-                bold: false,
-                bg: Some(color_to_rgb(Color::Black, false)),
-            });
-        }
+        ops.extend(status_ops(buffer.width, buffer.height, msg));
     }
 
     ops
@@ -353,6 +429,113 @@ mod tests {
                 (2.0, 5.5, 1.0, 0.5),
                 "Bottom half at correct position"
             );
+        }
+    }
+
+    #[test]
+    fn canvas_to_rgba_converts_transparent() {
+        use fishies::graphics::canvas::Canvas;
+
+        let mut canvas = Canvas::new(2, 1);
+        canvas.px[0] = 0; // transparent
+        canvas.px[1] = pack((1, 2, 3)); // opaque
+
+        let mut rgba = Vec::new();
+        canvas_to_rgba(&canvas, &mut rgba);
+
+        assert_eq!(rgba.len(), 8); // 2 pixels * 4 bytes
+        assert_eq!(&rgba[0..4], &[0, 0, 0, 0]); // transparent
+        assert_eq!(&rgba[4..8], &[1, 2, 3, 255]); // opaque
+    }
+
+    #[test]
+    fn graphics_ops_produces_single_image() {
+        use fishies::engine::Animation;
+        use fishies::graphics::canvas::Canvas;
+        use fishies::objects;
+
+        let mut anim = Animation::new(80, 24);
+        objects::force_object(Some("shark"));
+        objects::populate(&mut anim);
+
+        let mut canvas = Canvas::new(1, 1);
+        let mut rgba = Vec::new();
+        let ops = graphics_ops(&anim, &mut canvas, &mut rgba, 80, 24, 9.0, 18.0, 1.0, None);
+
+        // Should have exactly one Image op
+        assert_eq!(ops.len(), 1);
+        assert!(matches!(ops[0], DrawOp::Image { .. }));
+
+        if let DrawOp::Image {
+            x,
+            y,
+            width,
+            height,
+            ref data,
+        } = ops[0]
+        {
+            assert_eq!(x, 0.0);
+            assert_eq!(y, 0.0);
+            assert_eq!(width, 720); // 80 * 9 * 1.0
+            assert_eq!(height, 432); // 24 * 18 * 1.0
+            assert_eq!(data.len(), width * height * 4);
+
+            // Should have some opaque and some transparent pixels
+            let has_opaque = data.chunks(4).any(|px| px[3] == 255);
+            let has_transparent = data.chunks(4).any(|px| px[3] == 0);
+            assert!(has_opaque, "Should have opaque pixels");
+            assert!(has_transparent, "Should have transparent pixels");
+        }
+    }
+
+    #[test]
+    fn graphics_ops_scales_with_dpr() {
+        use fishies::engine::Animation;
+        use fishies::graphics::canvas::Canvas;
+        use fishies::objects;
+
+        let mut anim = Animation::new(80, 24);
+        objects::populate(&mut anim);
+
+        let mut canvas = Canvas::new(1, 1);
+        let mut rgba = Vec::new();
+        let ops = graphics_ops(&anim, &mut canvas, &mut rgba, 80, 24, 9.0, 18.0, 2.0, None);
+
+        if let DrawOp::Image { width, height, .. } = ops[0] {
+            assert_eq!(width, 1440); // 80 * 9 * 2.0
+            assert_eq!(height, 864); // 24 * 18 * 2.0
+        }
+    }
+
+    #[test]
+    fn graphics_ops_includes_status_message() {
+        use fishies::engine::Animation;
+        use fishies::graphics::canvas::Canvas;
+
+        let anim = Animation::new(80, 24);
+        let mut canvas = Canvas::new(1, 1);
+        let mut rgba = Vec::new();
+        let ops = graphics_ops(
+            &anim,
+            &mut canvas,
+            &mut rgba,
+            80,
+            24,
+            9.0,
+            18.0,
+            1.0,
+            Some("Test"),
+        );
+
+        // Should have Image + 4 text ops for "Test"
+        assert_eq!(ops.len(), 5);
+        assert!(matches!(ops[0], DrawOp::Image { .. }));
+
+        // Status text should be on last row
+        for i in 1..5 {
+            if let DrawOp::Text { row, .. } = ops[i] {
+                assert_eq!(row, 23); // last row of 24
+            }
         }
     }
 }
