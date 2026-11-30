@@ -4,6 +4,7 @@
 //! background shows through every empty cell and every empty half, so the
 //! water stays transparent in both modes.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::io::{self, Write};
 
 #[cfg(not(target_arch = "wasm32"))]

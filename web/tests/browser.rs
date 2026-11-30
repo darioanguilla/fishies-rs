@@ -1,0 +1,208 @@
+use wasm_bindgen::JsCast;
+use wasm_bindgen_test::*;
+
+wasm_bindgen_test_configure!(run_in_browser);
+
+#[wasm_bindgen_test]
+fn all_objects_simulate_without_panic() {
+    use fishies::engine::Animation;
+    use fishies::objects;
+
+    for object_name in objects::OBJECT_NAMES {
+        std::env::set_var("FISHIES_OBJECT", object_name);
+
+        let mut animation = Animation::new(80, 24);
+        objects::populate(&mut animation);
+
+        // Run 300 ticks
+        for _ in 0..300 {
+            objects::tick(&mut animation);
+            animation.flush();
+        }
+
+        // If we got here without panicking, success
+        assert!(
+            animation.entities.len() > 0,
+            "No entities for {}",
+            object_name
+        );
+    }
+}
+
+#[wasm_bindgen_test]
+fn set_date_override_works() {
+    use fishies::objects;
+
+    // Set to Christmas
+    objects::set_date_override(Some("12-24"));
+
+    // Try to spawn objects - santa should appear
+    let mut animation = fishies::engine::Animation::new(80, 24);
+    objects::populate(&mut animation);
+
+    // Should have populated without errors
+    assert!(animation.entities.len() > 0);
+
+    // Reset
+    objects::set_date_override(None);
+}
+
+#[wasm_bindgen_test]
+fn canvas_can_draw_ascii() {
+    let document = web_sys::window().unwrap().document().unwrap();
+    let canvas = document
+        .create_element("canvas")
+        .unwrap()
+        .dyn_into::<web_sys::HtmlCanvasElement>()
+        .unwrap();
+
+    canvas.set_width(800);
+    canvas.set_height(600);
+
+    let ctx = canvas
+        .get_context("2d")
+        .unwrap()
+        .unwrap()
+        .dyn_into::<web_sys::CanvasRenderingContext2d>()
+        .unwrap();
+
+    // Create animation and draw
+    use fishies::View;
+    use fishies::engine::{Animation, Buffer, Mode};
+    use fishies::objects;
+    use fishies_web::draw::{buffer_to_ops, execute_ops};
+
+    let mut animation = Animation::new(80, 24);
+    objects::populate(&mut animation);
+
+    objects::tick(&mut animation);
+    animation.flush();
+
+    let mut buffer = Buffer::new(80, 24);
+    animation.render(&mut buffer, Mode::Ascii);
+    let ops = buffer_to_ops(&buffer, View::Ascii, Some("Test"));
+
+    // Should have some ops
+    assert!(!ops.is_empty());
+
+    // Execute them
+    execute_ops(&ctx, &ops, 9.0, 18.0, 1.0);
+
+    // If we got here without errors, success
+}
+
+#[wasm_bindgen_test]
+fn canvas_can_draw_ansi() {
+    let document = web_sys::window().unwrap().document().unwrap();
+    let canvas = document
+        .create_element("canvas")
+        .unwrap()
+        .dyn_into::<web_sys::HtmlCanvasElement>()
+        .unwrap();
+
+    canvas.set_width(800);
+    canvas.set_height(600);
+
+    let ctx = canvas
+        .get_context("2d")
+        .unwrap()
+        .unwrap()
+        .dyn_into::<web_sys::CanvasRenderingContext2d>()
+        .unwrap();
+
+    use fishies::View;
+    use fishies::engine::{Animation, Buffer, Mode};
+    use fishies::objects;
+    use fishies_web::draw::{buffer_to_ops, execute_ops};
+
+    let mut animation = Animation::new(80, 24);
+    objects::populate(&mut animation);
+
+    let mut buffer = Buffer::new(80, 24);
+    animation.render(&mut buffer, Mode::Ansi);
+    let ops = buffer_to_ops(&buffer, View::Ansi, None);
+
+    assert!(!ops.is_empty());
+
+    execute_ops(&ctx, &ops, 9.0, 18.0, 1.0);
+}
+
+#[wasm_bindgen_test]
+fn canvas_can_draw_graphics() {
+    let document = web_sys::window().unwrap().document().unwrap();
+    let canvas = document
+        .create_element("canvas")
+        .unwrap()
+        .dyn_into::<web_sys::HtmlCanvasElement>()
+        .unwrap();
+
+    canvas.set_width(800);
+    canvas.set_height(600);
+
+    let ctx = canvas
+        .get_context("2d")
+        .unwrap()
+        .unwrap()
+        .dyn_into::<web_sys::CanvasRenderingContext2d>()
+        .unwrap();
+
+    use fishies::View;
+    use fishies::engine::{Animation, Buffer, Mode};
+    use fishies::objects;
+    use fishies_web::draw::{buffer_to_ops, execute_ops};
+
+    let mut animation = Animation::new(80, 24);
+    objects::populate(&mut animation);
+
+    let mut buffer = Buffer::new(80, 24);
+    animation.render(&mut buffer, Mode::Ansi);
+    let ops = buffer_to_ops(&buffer, View::Graphics, None);
+
+    // Graphics mode should produce at least an image op
+    assert!(!ops.is_empty());
+
+    execute_ops(&ctx, &ops, 9.0, 18.0, 1.0);
+}
+
+#[wasm_bindgen_test]
+fn keyboard_event_changes_view() {
+    use fishies::View;
+    use fishies_web::app::App;
+
+    let mut app = App::new(80, 24, View::Ascii, false);
+
+    // Press 'a' to cycle view
+    app.on_key("a");
+    let state = app.state();
+    assert_eq!(state.view, "Ansi");
+}
+
+#[wasm_bindgen_test]
+fn transparency_preserved_in_empty_cells() {
+    use fishies::View;
+    use fishies::engine::render::Buffer;
+    use fishies_web::draw::buffer_to_ops;
+
+    // Empty buffer
+    let buffer = Buffer::new(10, 10);
+
+    // ASCII mode: empty buffer = no ops
+    let ops = buffer_to_ops(&buffer, View::Ascii, None);
+    assert!(ops.is_empty(), "Empty buffer should produce no ops");
+
+    // ANSI mode: empty buffer = no ops
+    let ops = buffer_to_ops(&buffer, View::Ansi, None);
+    assert!(ops.is_empty(), "Empty buffer should produce no ops in ANSI");
+}
+
+#[wasm_bindgen_test]
+fn entities_populate() {
+    use fishies::engine::Animation;
+    use fishies::objects;
+
+    let mut animation = Animation::new(80, 24);
+    objects::populate(&mut animation);
+
+    // Should have populated with entities
+    assert!(animation.entities.len() > 0, "Should have entities");
+}

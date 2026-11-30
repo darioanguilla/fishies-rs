@@ -183,7 +183,7 @@ fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
 }
 
 /// The civil date `days` after 1970-01-01, the inverse of [`days_from_civil`].
-#[cfg(any(test, not(any(unix, windows))))]
+#[cfg(any(test, not(any(unix, windows, target_arch = "wasm32"))))]
 fn civil_from_days(days: i64) -> Date {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -226,9 +226,11 @@ pub fn local_today() -> Date {
 #[cfg(target_arch = "wasm32")]
 pub fn local_today() -> Date {
     let d = js_sys::Date::new_0();
+    // js_sys::Date methods return f64, need explicit cast
+    #[allow(clippy::unnecessary_cast)]
     Date::new(
         d.get_full_year() as i32,
-        (d.get_month() + 1.0) as u32,
+        (d.get_month() as u32) + 1, // getMonth() returns 0-11
         d.get_date() as u32,
     )
 }

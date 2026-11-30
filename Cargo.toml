@@ -1,3 +1,7 @@
+[workspace]
+members = [".", "web"]
+default-members = ["."]
+
 [package]
 name = "fishies"
 version = "0.4.1"
