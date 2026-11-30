@@ -207,7 +207,7 @@ fn keyboard_event_changes_view() {
     // Press 'a' to cycle view
     app.on_key("a");
     let state = app.state();
-    assert_eq!(state.view, "Ansi");
+    assert_eq!(state.view, "ansi");
 }
 
 #[wasm_bindgen_test]

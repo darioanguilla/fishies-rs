@@ -40,6 +40,7 @@ pub const OBJECT_NAMES: [&str; ORDINARY + SEASONS.len()] = {
 };
 
 pub fn spawn(idx: usize, anim: &mut Animation) {
+    let first = anim.next_id();
     match idx {
         0 => add_ship(anim),
         1 => add_whale(anim),
@@ -56,6 +57,7 @@ pub fn spawn(idx: usize, anim: &mut Animation) {
         12 => add_bunny(anim),
         _ => unreachable!("no random object number {idx}"),
     }
+    anim.name_since(first, OBJECT_NAMES[idx]);
 }
 
 /// Random direction: `(dir, speed, x)`. `dir == 1` moves right to left,
@@ -435,6 +437,22 @@ fn add_bunny(anim: &mut Animation) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spawned_entities_carry_the_object_name() {
+        let mut anim = Animation::new(100, 40);
+        let fish = anim.add(Entity::new(Kind::Fish, Sprite::single("><>").build()));
+        for (idx, name) in OBJECT_NAMES.iter().enumerate() {
+            let first = anim.next_id();
+            spawn(idx, &mut anim);
+            anim.flush();
+            let new: Vec<_> = anim.entities.iter().filter(|e| e.id >= first).collect();
+            assert!(!new.is_empty(), "{name} spawned nothing");
+            assert!(new.iter().all(|e| e.name == Some(*name)), "{name}");
+        }
+        let fish = anim.entities.iter().find(|e| e.id == fish).unwrap();
+        assert_eq!(fish.name, None);
+    }
 
     #[test]
     fn whale_frames_have_same_height() {

@@ -123,14 +123,29 @@ impl App {
 
     pub fn state(&self) -> AppState {
         AppState {
-            view: format!("{:?}", self.view),
+            view: view_name(self.view).to_string(),
             paused: self.paused,
             stopped: self.stopped,
             cols: self.cols,
             rows: self.rows,
             entity_count: self.animation.entities.len(),
+            entities: self.object_names(),
             message: self.message().map(|s| s.to_string()),
         }
+    }
+
+    /// Names of the random objects on screen, sorted, without duplicates.
+    fn object_names(&self) -> Vec<String> {
+        let mut names: Vec<&str> = self
+            .animation
+            .entities
+            .iter()
+            .filter(|e| e.alive)
+            .filter_map(|e| e.name)
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names.into_iter().map(String::from).collect()
     }
 
     fn rebuild(&mut self) {
@@ -199,6 +214,15 @@ impl App {
     }
 }
 
+/// The view as `?view=` spells it.
+fn view_name(view: View) -> &'static str {
+    match view {
+        View::Ascii => "ascii",
+        View::Ansi => "ansi",
+        View::Graphics => "graphics",
+    }
+}
+
 #[derive(Debug, serde::Serialize)]
 pub struct AppState {
     pub view: String,
@@ -207,6 +231,8 @@ pub struct AppState {
     pub cols: i32,
     pub rows: i32,
     pub entity_count: usize,
+    /// The random objects on screen, as `?object=` names them.
+    pub entities: Vec<String>,
     pub message: Option<String>,
 }
 
@@ -315,12 +341,34 @@ mod tests {
         app.on_key("p");
 
         let state = app.state();
-        assert_eq!(state.view, "Ansi");
+        assert_eq!(state.view, "ansi");
         assert!(state.paused);
         assert!(!state.stopped);
         assert_eq!(state.cols, 80);
         assert_eq!(state.rows, 24);
         assert!(state.entity_count > 0);
+    }
+
+    #[test]
+    fn state_lists_the_random_objects_on_screen() {
+        use fishies::engine::{Entity, Kind, Sprite};
+
+        let mut app = App::new(80, 24, View::Ascii, false);
+        app.animation = Animation::new(80, 24);
+        let named = |name| {
+            let mut e = Entity::new(Kind::Other, Sprite::single("x").build());
+            e.name = name;
+            e
+        };
+        for name in [Some("shark"), Some("ship"), Some("shark"), None] {
+            app.animation.add(named(name));
+        }
+        let mut dead = named(Some("whale"));
+        dead.alive = false;
+        app.animation.add(dead);
+        app.animation.flush();
+
+        assert_eq!(app.state().entities, vec!["shark", "ship"]);
     }
 
     #[test]

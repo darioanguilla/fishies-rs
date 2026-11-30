@@ -43,7 +43,7 @@ Then open http://localhost:8000.
 - `?date=MM-DD` or `?date=YYYY-MM-DD`: pretend today is that date (for seasonal visitors)
 - `?view=ascii|ansi|graphics`: start in that mode
 - `?stats=1`: show entity count
-- `?debug=1`: expose `window.fishies.state()` → JSON {view, paused, stopped, cols, rows, entity_count, message}
+- `?debug=1`: expose `window.fishies.state()` → JSON {view (`ascii`|`ansi`|`graphics`), paused, stopped, cols, rows, entity_count, entities (names of the random objects on screen, as `?object=` spells them), message}
 
 Examples:
 - http://127.0.0.1:8080/?object=santa&date=12-24
@@ -107,6 +107,16 @@ cd ..
 trunk build --release
 cd e2e
 npx playwright test
+```
+
+The tests serve `../dist` on port 8080 and reuse a server already listening
+there. While `trunk serve` is running it holds that port and rewrites `dist/`
+with debug builds (whose live-reload script reloads the page mid-test and logs
+console errors), so build into another directory and pick another port:
+
+```bash
+cd .. && trunk build --release --dist ../target/e2e-dist && cd e2e
+E2E_PORT=8091 E2E_DIST=../../target/e2e-dist npx playwright test
 ```
 
 View HTML report: `npx playwright show-report`.

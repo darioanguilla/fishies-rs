@@ -41,6 +41,20 @@ impl Animation {
         id
     }
 
+    /// The id the next [`Animation::add`] will hand out.
+    pub fn next_id(&self) -> Id {
+        self.next_id
+    }
+
+    /// Set `name` on every entity added since `next_id()` returned `first`.
+    pub fn name_since(&mut self, first: Id, name: &'static str) {
+        for e in self.entities.iter_mut().chain(self.pending.iter_mut()) {
+            if e.id >= first {
+                e.name = Some(name);
+            }
+        }
+    }
+
     /// Move queued entities into the active set.
     pub fn flush(&mut self) {
         self.entities.append(&mut self.pending);

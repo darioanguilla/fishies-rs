@@ -89,6 +89,9 @@ pub enum CollHandler {
 pub struct Entity {
     pub id: Id,
     pub kind: Kind,
+    /// The random object this entity belongs to, as `objects::OBJECT_NAMES`
+    /// names it (`None` for the permanent scenery and the fish).
+    pub name: Option<&'static str>,
     pub frames: Vec<Frame>,
     /// Pixel-art frames for ANSI mode; empty means "draw the ASCII frames".
     pub pixels: Vec<PixFrame>,
@@ -122,6 +125,7 @@ impl Entity {
         Entity {
             id: 0,
             kind,
+            name: None,
             frames,
             pixels: Vec::new(),
             hires: Vec::new(),
