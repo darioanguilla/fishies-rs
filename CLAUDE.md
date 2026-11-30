@@ -36,6 +36,20 @@ Commit messages **must** follow Conventional Commits, because releases are autom
 
 If `Cargo.toml` already has a version higher than the last tag, that version is released as is; after editing it, run `cargo build` so `Cargo.lock` is updated too. The workflow then commits `release: X.Y.Z` and rewrites the README section between `<!-- release:start -->` and `<!-- release:end -->`. Don't edit that section by hand.
 
+## Workflow rules for agents
+
+When working with subagents or autonomous workflows:
+
+- **Every commit must pass all 3 checks** (fmt, clippy, test). Verify with `git rebase -x 'cargo fmt --all --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked' master` before push.
+- **Code review fixes are committed before push**, not left in the working tree. If review runs after push, open a follow-up PR.
+- **Before push**: `git status` must be clean, and all 3 checks pass locally.
+- **After push**: verify `gh pr view --json headRefOid -q .headRefOid` matches `git rev-parse HEAD`.
+- **Before merging to master**: explicit human confirmation required. Merging to master triggers the release workflow.
+- **CI failures**: read the full log (`gh run view --log-failed`) before re-running. Understand the failure, don't retry blindly.
+- **Never claim tests in a PR that weren't actually run.** If the PR body says "tested with X", that command must have been executed and its output checked.
+- **Plans must contain promised artifacts.** If a plan promises ASCII art drafts or examples, include them in the plan file.
+- **Record the model used by each agent** for cost tracking and audit.
+
 ## Architecture
 
 There are three render modes, which the `a` key cycles through (`View` in `main.rs`):
