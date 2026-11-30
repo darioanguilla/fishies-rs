@@ -369,6 +369,8 @@ fn add_ghost(anim: &mut Animation) {
         .auto_trans()
         .color("WHITE")
         .build();
+    // Ghost pixel frames must be a multiple of ASCII frames for exact division
+    const _: () = assert!(GHOST_FRAMES.is_multiple_of(art::GHOST.len()));
     anim.add(
         Entity::new(Kind::Other, frames)
             .art(|r| {
@@ -400,7 +402,7 @@ pub fn add_firework(anim: &mut Animation, more: u8) {
         .build();
     let sizes: Vec<(usize, usize)> = frames.iter().map(|f| (f.width, f.height)).collect();
     let base = color::ansi_rgb(color::named(name).color);
-    let x = rand_f(anim.width as f64 - 11.0).trunc();
+    let x = rand_f((anim.width as f64 - 11.0).max(0.0)).trunc();
     anim.add(
         Entity::new(Kind::Other, frames)
             .art(|r| seasonal::fireworks(&sizes, base, r))
@@ -471,6 +473,23 @@ mod tests {
             bursts += 1;
         }
         assert!((3..=5).contains(&bursts), "{bursts} bursts");
+    }
+
+    #[test]
+    fn fireworks_spawn_in_narrow_terminals() {
+        // terminals narrower than 11 columns used to call rand_f with a negative width
+        let mut anim = Animation::new(8, 40);
+        add_firework(&mut anim, 2);
+        anim.flush();
+        let e = &anim.entities[0];
+        assert!(e.x >= 0.0, "firework x={} must be >= 0", e.x);
+        // the chain continues without panicking
+        for _ in 0..200 {
+            super::super::tick(&mut anim);
+            if anim.entities.is_empty() {
+                break;
+            }
+        }
     }
 
     #[test]
