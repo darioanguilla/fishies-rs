@@ -4,7 +4,7 @@ use fishies::objects;
 use fishies::{MESSAGE_TIME, View};
 use web_time::Instant;
 
-use crate::draw::{DrawOp, buffer_to_ops, graphics_ops};
+use crate::draw::{DrawOp, buffer_to_ops, graphics_ops, graphics_scale};
 
 pub struct App {
     pub animation: Animation,
@@ -145,11 +145,13 @@ impl App {
 
     /// Generate draw operations for the current frame.
     /// Chooses between graphics_ops (Graphics mode) and buffer_to_ops (ASCII/ANSI).
+    /// In Graphics mode the image bytes are in `image()`.
     pub fn frame_ops(&mut self, cell_w: f64, cell_h: f64, dpr: f64) -> Vec<DrawOp> {
+        let scale = graphics_scale(self.cols as f64 * cell_w, self.rows as f64 * cell_h, dpr);
         let stats_msg = if self.stats {
             if self.view == View::Graphics {
-                let width = (self.cols as f64 * cell_w * dpr).round() as usize;
-                let height = (self.rows as f64 * cell_h * dpr).round() as usize;
+                let width = (self.cols as f64 * cell_w * scale).round() as usize;
+                let height = (self.rows as f64 * cell_h * scale).round() as usize;
                 Some(format!(
                     "{}x{} px | Entities: {}",
                     width,
@@ -172,7 +174,7 @@ impl App {
                 self.rows as usize,
                 cell_w,
                 cell_h,
-                dpr,
+                scale,
                 stats_msg.as_deref(),
             ),
             View::Ascii | View::Ansi => {
@@ -185,6 +187,11 @@ impl App {
                 buffer_to_ops(&self.buffer, self.view, stats_msg.as_deref())
             }
         }
+    }
+
+    /// RGBA bytes of the last graphics frame (for `DrawOp::Image`).
+    pub fn image(&self) -> &[u8] {
+        &self.rgba
     }
 
     fn show_message(&mut self, msg: String) {

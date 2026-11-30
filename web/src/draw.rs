@@ -24,13 +24,31 @@ pub enum DrawOp {
         h: f64,
         rgb: Rgb,
     },
+    /// The graphics-mode frame. The RGBA bytes (`width * height * 4`) are
+    /// passed to `execute_ops` separately, so they are not copied per frame.
+    /// The image is stretched over `dest_w x dest_h` CSS pixels at `(x, y)`.
     Image {
         x: f64,
         y: f64,
         width: usize,
         height: usize,
-        data: Vec<u8>,
+        dest_w: f64,
+        dest_h: f64,
     },
+}
+
+/// Upper bound on the pixels composed per graphics frame (a 1080p screen).
+/// Composing, converting and uploading scale with the pixel count, and above
+/// this the browser cannot keep up with the 100 ms tick.
+pub const MAX_GRAPHICS_PIXELS: f64 = 1920.0 * 1080.0;
+
+/// Image pixels per CSS pixel for graphics mode. The hires art has
+/// `HIRES` x `2 HIRES` pixels per cell (a cell is 9x18 CSS px), so composing
+/// at device resolution adds no detail, only cost: stay at CSS resolution
+/// (or below, on very large windows) and let the browser upscale.
+pub fn graphics_scale(css_w: f64, css_h: f64, dpr: f64) -> f64 {
+    let area = (css_w * css_h).max(1.0);
+    dpr.min(1.0).min((MAX_GRAPHICS_PIXELS / area).sqrt())
 }
 
 /// Campbell palette (Windows Terminal default) for the 16 ANSI colors.
@@ -80,19 +98,10 @@ fn color_to_rgb(c: Color, bold: bool) -> Rgb {
 /// Convert Canvas pixels to RGBA bytes for ImageData.
 /// Transparent pixels (0) become [0,0,0,0], opaque pixels become [r,g,b,255].
 pub fn canvas_to_rgba(canvas: &Canvas, out: &mut Vec<u8>) {
-    out.clear();
-    out.reserve(canvas.px.len() * 4);
-    for &pixel in &canvas.px {
-        if pixel == 0 {
-            // Transparent
-            out.extend_from_slice(&[0, 0, 0, 0]);
-        } else {
-            // Opaque: 0xFF_RR_GG_BB
-            out.push((pixel >> 16) as u8); // R
-            out.push((pixel >> 8) as u8); // G
-            out.push(pixel as u8); // B
-            out.push(255); // A
-        }
+    out.resize(canvas.px.len() * 4, 0);
+    for (dst, &p) in out.as_chunks_mut::<4>().0.iter_mut().zip(&canvas.px) {
+        // 0 stays 0 (transparent); 0xFF_RR_GG_BB becomes R, G, B, 0xFF
+        *dst = [(p >> 16) as u8, (p >> 8) as u8, p as u8, (p >> 24) as u8];
     }
 }
 
@@ -115,8 +124,9 @@ fn status_ops(width: usize, height: usize, msg: &str) -> Vec<DrawOp> {
     ops
 }
 
-/// Render Graphics mode: compose the scene at real pixel resolution.
-/// Returns a single DrawOp::Image covering the full canvas, plus status message.
+/// Render Graphics mode: compose the scene into `rgba` at `scale` image
+/// pixels per CSS pixel (see `graphics_scale`).
+/// Returns a single DrawOp::Image covering the scene, plus status message.
 #[allow(clippy::too_many_arguments)]
 pub fn graphics_ops(
     anim: &Animation,
@@ -126,11 +136,12 @@ pub fn graphics_ops(
     rows: usize,
     cell_w: f64,
     cell_h: f64,
-    dpr: f64,
+    scale: f64,
     stats_msg: Option<&str>,
 ) -> Vec<DrawOp> {
-    let width = (cols as f64 * cell_w * dpr).round() as usize;
-    let height = (rows as f64 * cell_h * dpr).round() as usize;
+    let (dest_w, dest_h) = (cols as f64 * cell_w, rows as f64 * cell_h);
+    let width = (dest_w * scale).round() as usize;
+    let height = (dest_h * scale).round() as usize;
 
     // Recreate canvas only if size changed
     if canvas.width != width || canvas.height != height {
@@ -138,8 +149,8 @@ pub fn graphics_ops(
     }
 
     let cells = Cells {
-        w: cell_w * dpr,
-        h: cell_h * dpr,
+        w: cell_w * scale,
+        h: cell_h * scale,
     };
     compose(anim, canvas, cells);
 
@@ -150,7 +161,8 @@ pub fn graphics_ops(
         y: 0.0,
         width,
         height,
-        data: rgba.clone(),
+        dest_w,
+        dest_h,
     }];
 
     if let Some(msg) = stats_msg {
@@ -228,9 +240,57 @@ pub fn buffer_to_ops(buffer: &Buffer, view: View, stats_msg: Option<&str>) -> Ve
 }
 
 #[cfg(target_arch = "wasm32")]
+thread_local! {
+    /// Offscreen canvas the graphics frame is uploaded to before being
+    /// stretched onto the visible one (`putImageData` cannot scale).
+    static SCRATCH: std::cell::RefCell<Option<(web_sys::HtmlCanvasElement, web_sys::CanvasRenderingContext2d)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Upload `rgba` (`width x height`) to the scratch canvas and return it.
+#[cfg(target_arch = "wasm32")]
+fn upload(rgba: &[u8], width: usize, height: usize) -> Option<web_sys::HtmlCanvasElement> {
+    use wasm_bindgen::JsCast;
+
+    SCRATCH.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.is_none() {
+            let canvas = web_sys::window()?
+                .document()?
+                .create_element("canvas")
+                .ok()?
+                .dyn_into::<web_sys::HtmlCanvasElement>()
+                .ok()?;
+            let ctx = canvas
+                .get_context("2d")
+                .ok()??
+                .dyn_into::<web_sys::CanvasRenderingContext2d>()
+                .ok()?;
+            *slot = Some((canvas, ctx));
+        }
+        let (canvas, ctx) = slot.as_ref()?;
+        // setting the size reallocates the canvas, so only do it on change
+        if canvas.width() != width as u32 || canvas.height() != height as u32 {
+            canvas.set_width(width as u32);
+            canvas.set_height(height as u32);
+        }
+        let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
+            wasm_bindgen::Clamped(rgba),
+            width as u32,
+            height as u32,
+        )
+        .ok()?;
+        ctx.put_image_data(&image, 0.0, 0.0).ok()?;
+        Some(canvas.clone())
+    })
+}
+
+/// Draw `ops`. `image` holds the RGBA bytes of the `DrawOp::Image`, if any.
+#[cfg(target_arch = "wasm32")]
 pub fn execute_ops(
     ctx: &web_sys::CanvasRenderingContext2d,
     ops: &[DrawOp],
+    image: &[u8],
     cell_width: f64,
     cell_height: f64,
     dpr: f64,
@@ -282,17 +342,18 @@ pub fn execute_ops(
                 y,
                 width,
                 height,
-                data,
+                dest_w,
+                dest_h,
             } => {
-                if let Ok(image_data) = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
-                    wasm_bindgen::Clamped(data),
-                    *width as u32,
-                    *height as u32,
-                ) {
-                    // Image coordinates are already in device pixels
-                    let _ = ctx.reset_transform();
-                    let _ = ctx.put_image_data(&image_data, *x * dpr, *y * dpr);
-                    let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
+                if image.len() != width * height * 4 || image.is_empty() {
+                    continue;
+                }
+                if let Some(src) = upload(image, *width, *height) {
+                    // crisp pixel art: no blurring when stretching
+                    ctx.set_image_smoothing_enabled(false);
+                    let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+                        &src, *x, *y, *dest_w, *dest_h,
+                    );
                 }
             }
         }
@@ -471,13 +532,16 @@ mod tests {
             y,
             width,
             height,
-            ref data,
+            dest_w,
+            dest_h,
         } = ops[0]
         {
             assert_eq!(x, 0.0);
             assert_eq!(y, 0.0);
             assert_eq!(width, 720); // 80 * 9 * 1.0
             assert_eq!(height, 432); // 24 * 18 * 1.0
+            assert_eq!((dest_w, dest_h), (720.0, 432.0));
+            let data = &rgba;
             assert_eq!(data.len(), width * height * 4);
 
             // Should have some opaque and some transparent pixels
@@ -486,6 +550,43 @@ mod tests {
             assert!(has_opaque, "Should have opaque pixels");
             assert!(has_transparent, "Should have transparent pixels");
         }
+    }
+
+    #[test]
+    fn graphics_scale_stays_at_css_resolution() {
+        // HiDPI screens are not composed at device resolution
+        assert_eq!(graphics_scale(1280.0, 720.0, 2.0), 1.0);
+        // a low dpr is kept
+        assert_eq!(graphics_scale(1280.0, 720.0, 0.5), 0.5);
+        // very large windows are capped to the pixel budget
+        let s = graphics_scale(3840.0, 2160.0, 1.0);
+        assert!((s - 0.5).abs() < 1e-9);
+        let pixels = 3840.0 * s * 2160.0 * s;
+        assert!(pixels <= MAX_GRAPHICS_PIXELS + 1.0);
+    }
+
+    #[test]
+    fn graphics_image_is_stretched_to_css_size() {
+        use fishies::engine::Animation;
+        use fishies::graphics::canvas::Canvas;
+
+        let anim = Animation::new(80, 24);
+        let mut canvas = Canvas::new(1, 1);
+        let mut rgba = Vec::new();
+        let ops = graphics_ops(&anim, &mut canvas, &mut rgba, 80, 24, 9.0, 18.0, 0.5, None);
+        let DrawOp::Image {
+            width,
+            height,
+            dest_w,
+            dest_h,
+            ..
+        } = ops[0]
+        else {
+            panic!("Expected Image op");
+        };
+        assert_eq!((width, height), (360, 216));
+        assert_eq!((dest_w, dest_h), (720.0, 432.0));
+        assert_eq!(rgba.len(), 360 * 216 * 4);
     }
 
     #[test]

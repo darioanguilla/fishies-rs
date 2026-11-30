@@ -122,26 +122,21 @@ mod wasm_entry {
             let window_clone = window.clone();
 
             let tick = Closure::<dyn FnMut()>::new(move || {
-                app.borrow_mut().on_tick();
+                let mut app = app.borrow_mut();
+                app.on_tick();
 
                 // Render
                 let dpr = window_clone.device_pixel_ratio();
-                let ops = app.borrow_mut().frame_ops(cell_width, cell_height, dpr);
+                let ops = app.frame_ops(cell_width, cell_height, dpr);
 
-                let ctx = canvas
-                    .get_context("2d")
-                    .unwrap()
-                    .unwrap()
-                    .dyn_into::<CanvasRenderingContext2d>()
-                    .unwrap();
-
-                // Clear
+                // Clear (in device pixels, whatever the current transform)
+                let _ = ctx.reset_transform();
                 let w = canvas.width() as f64;
                 let h = canvas.height() as f64;
                 ctx.clear_rect(0.0, 0.0, w, h);
 
                 // Execute draw ops
-                execute_ops(&ctx, &ops, cell_width, cell_height, dpr);
+                execute_ops(&ctx, &ops, app.image(), cell_width, cell_height, dpr);
             });
 
             // Start interval at 100ms (TICK)

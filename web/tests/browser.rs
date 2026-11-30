@@ -87,7 +87,7 @@ fn canvas_can_draw_ascii() {
     assert!(!ops.is_empty());
 
     // Execute them
-    execute_ops(&ctx, &ops, 9.0, 18.0, 1.0);
+    execute_ops(&ctx, &ops, &[], 9.0, 18.0, 1.0);
 
     // If we got here without errors, success
 }
@@ -126,7 +126,7 @@ fn canvas_can_draw_ansi() {
 
     assert!(!ops.is_empty());
 
-    execute_ops(&ctx, &ops, 9.0, 18.0, 1.0);
+    execute_ops(&ctx, &ops, &[], 9.0, 18.0, 1.0);
 }
 
 #[wasm_bindgen_test]
@@ -181,7 +181,7 @@ fn canvas_can_draw_graphics() {
     // Should produce exactly one Image op
     assert_eq!(ops.len(), 1);
 
-    execute_ops(&ctx, &ops, 9.0, 18.0, 1.0);
+    execute_ops(&ctx, &ops, &rgba, 9.0, 18.0, 1.0);
 
     // Verify with getImageData: should have opaque and transparent pixels
     let image_data = ctx.get_image_data(0.0, 0.0, 720.0, 432.0).unwrap();
