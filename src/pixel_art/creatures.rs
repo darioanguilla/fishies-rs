@@ -324,8 +324,13 @@ pub fn big_fish(palette: &[char; 9], ascii_mask: &str, res: Res) -> PixFrame {
         for (col, c) in line.chars().enumerate() {
             let y = row * 2 + (col + row) % 2;
             if c == '2' {
+                let (cx, cy) = (col as f32 + 0.5, y as f32 + 0.5);
                 if p.high() {
-                    p.disc(col as f32 + 0.5, y as f32 + 0.5, 0.45, spot);
+                    // keep the whole spot on the body, like the low-res check
+                    let inside = ((cx - 20.0) / 13.05).powi(2) + ((cy - 14.0) / 10.05).powi(2);
+                    if inside <= 1.0 {
+                        p.disc(cx, cy, 0.45, spot);
+                    }
                 } else if p.f.get(col, y) == Some(body) {
                     p.dot(col as i32, y as i32, spot);
                 }
